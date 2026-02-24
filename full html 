@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vidollarFX Pro Trading</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginPage" class="center">
+<div class="panel">
+<h3>User Login</h3>
+<input type="email" id="userEmail" placeholder="Email">
+<input type="text" id="userPhone" placeholder="Phone">
+<input type="password" id="userPass" placeholder="Password">
+<button onclick="userLogin()">Login</button>
+<button onclick="showAdminLogin()">Admin Login</button>
+</div>
+</div>
+
+<!-- ADMIN LOGIN -->
+<div id="adminLogin" class="center hidden">
+<div class="panel">
+<h3>Admin Login</h3>
+<input type="password" id="adminPassInput" placeholder="Admin Password">
+<button onclick="adminLogin()">Enter</button>
+<button onclick="backToLogin()">Back</button>
+</div>
+</div>
+
+<!-- USER DASHBOARD -->
+<div id="userApp" class="wrapper hidden">
+
+<div class="sidebar">
+<h3>vidollarFX</h3>
+<p>Till: 404659</p>
+<p>Balance: $<span id="balance">0</span></p>
+<button onclick="showBotPanel()">Load Bot</button>
+</div>
+
+<div class="main">
+
+<div class="topbar">
+<div>BTC/USD: $<span id="price">0</span></div>
+<div>Unrealized PnL: $<span id="livePnl">0</span></div>
+</div>
+
+<div class="panel">
+<h4>Deposit / Withdraw</h4>
+<input type="number" id="depositAmt" placeholder="Deposit ($5-$100000)">
+<button onclick="deposit()">Deposit</button>
+<input type="number" id="withdrawAmt" placeholder="Withdraw">
+<button onclick="withdraw()">Withdraw</button>
+</div>
+
+<div class="panel">
+<h4>Open Trade</h4>
+<input type="number" id="tradeAmt" placeholder="Amount USD">
+<select id="side">
+<option value="long">Long</option>
+<option value="short">Short</option>
+</select>
+<button onclick="openTrade()">Open Trade</button>
+</div>
+
+<div class="chart-area">
+<canvas id="chart"></canvas>
+</div>
+
+<div class="panel">
+<h4>Open Positions</h4>
+<div id="positions"></div>
+</div>
+
+<div class="panel hidden" id="botPanel">
+<h4>Load Trading Bot</h4>
+<button onclick="simulateBot()">Start Demo Bot</button>
+</div>
+
+<div class="panel">
+<h4>Trade History</h4>
+<div id="history"></div>
+</div>
+
+</div>
+</div>
+
+<!-- ADMIN DASHBOARD -->
+<div id="adminApp" class="hidden" style="padding:30px;">
+<h2>Admin Dashboard</h2>
+<div class="panel">Total Deposits: $<span id="aDeposits">0</span></div>
+<div class="panel">Total Volume: $<span id="aVolume">0</span></div>
+<div class="panel green">Total Realized Profit: $<span id="aProfit">0</span></div>
+<div class="panel red">Total Realized Loss: $<span id="aLoss">0</span></div>
+<div class="panel">Open Positions: <span id="aOpen">0</span></div>
+<div class="panel">Closed Positions: <span id="aClosed">0</span></div>
+<div class="panel">Unrealized Exposure: $<span id="aExposure">0</span></div>
+<button onclick="logoutAdmin()">Logout</button>
+</div>
+
+<script>
+// ----------------------------
+// GLOBAL STATE
+// ----------------------------
+let balance=0;
+let price=30000;
+let chart;
+let totalDeposits=0,totalVolume=0,totalProfit=0,totalLoss=0,closedPositions=0;
+let positions=[];
+
+// ----------------------------
+// LOGIN
+// ----------------------------
+function userLogin(){
+  let email=document.getElementById('userEmail').value;
+  let phone=document.getElementById('userPhone').value;
+  let password=document.getElementById('userPass').value;
+
+  fetch('backend.php',{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:`action=loginUser&email=${email}&phone=${phone}&password=${password}`
+  })
+  .then(res=>res.json())
+  .then(data=>{
+    if(data.status==='success'){
+      document.getElementById("loginPage").classList.add("hidden");
+      document.getElementById("userApp").classList.remove("hidden");
+      initChart();
+    }else alert(data.message);
+  });
+}
+
+function showAdminLogin(){
+  document.getElementById("loginPage").classList.add("hidden");
+  document.getElementById("adminLogin").classList.remove("hidden");
+}
+
+function backToLogin(){
+  document.getElementById("adminLogin").classList.add("hidden");
+  document.getElementById("loginPage").classList.remove("hidden");
+}
+
+function adminLogin(){
+  let password=document.getElementById('adminPassInput').value;
+  fetch('backend.php',{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:`action=loginAdmin&password=${password}`
+  })
+  .then(res=>res.json())
+  .then(data=>{
+    if(data.status==='success'){
+      document.getElementById("adminLogin").classList.add("hidden");
+      document.getElementById("adminApp").classList.remove("hidden");
+      updateAdmin();
+    }else alert(data.message);
+  });
+}
+
+function logoutAdmin(){
+  document.getElementById("adminApp").classList.add("hidden");
+  document.getElementById("loginPage").classList.remove("hidden");
+}
+
+// ----------------------------
+// DEPOSIT / WITHDRAW
+// ----------------------------
+function deposit(){
+  let amt=document.getElementById('depositAmt').value;
+  fetch('backend.php',{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:`action=deposit&amount=${amt}`
+  }).then(res=>res.json())
+  .then(data=>{
+    if(data.status==='success') updateBalancePHP(data.balance);
+    else alert(data.message);
+  });
+}
+
+function withdraw(){
+  let amt=document.getElementById('withdrawAmt').value;
+  fetch('backend.php',{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:`action=withdraw&amount=${amt}`
+  }).then(res=>res.json())
+  .then(data=>{
+    if(data.status==='success') updateBalancePHP(data.balance);
+    else alert(data.message);
+  });
+}
+
+function updateBalancePHP(val){ document.getElementById('balance').innerText=val.toFixed(2); }
+
+// ----------------------------
+// TRADES
+// ----------------------------
+function openTrade(){
+  let amt=document.getElementById('tradeAmt').value;
+  let side=document.getElementById('side').value;
+  fetch('backend.php',{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:`action=trade&amount=${amt}&side=${side}`
+  }).then(res=>res.json())
+  .then(data=>{
+    if(data.status==='success'){
+      // Store in front-end for open positions
+      positions.push({amount:parseFloat(amt),side:side,entry:price,currentPnl:data.pnl});
+      renderPositions(); updateAdmin(); updateBalancePHP(data.balance);
+    }else alert(data.message);
+  });
+}
+
+// ----------------------------
+// POSITIONS & CHART
+// ----------------------------
+setInterval(()=>{
+  // Market simulation
+  let bull=(Date.now()/30000)%2<1;
+  let bear=(Date.now()/60000)%2<1;
+  let change=Math.random()*100;
+  if(bull) price+=change; if(bear) price-=change/2;
+  document.getElementById("price").innerText=price.toFixed(2);
+
+  // Update positions
+  let unrealized=0;
+  positions.forEach(p=>{
+    let pnl=(p.side==='long'? (price-p.entry)/p.entry*p.amount : (p.entry-price)/p.entry*p.amount);
+    p.currentPnl=pnl; unrealized+=pnl;
+  });
+  document.getElementById("livePnl").innerText=unrealized.toFixed(2);
+  renderPositions(); updateAdmin();
+
+  // Update chart
+  if(chart){
+    chart.data.labels.push('');
+    chart.data.datasets[0].data.push(price);
+    if(chart.data.labels.length>40){
+      chart.data.labels.shift(); chart.data.datasets[0].data.shift();
+    }
+    chart.update();
+  }
+
+},4000);
+
+function renderPositions(){
+  let html="";
+  positions.forEach((p,i)=>{
+    html+=`<div class="position">
+      ${p.side.toUpperCase()} | $${p.amount} | Entry:${p.entry.toFixed(2)} |
+      PnL: <span class="${p.currentPnl>=0?'green':'red'}">${p.currentPnl.toFixed(2)}</span>
+      <button onclick="closeTrade(${i})">Close</button>
+    </div>`;
+  });
+  document.getElementById("positions").innerHTML=html;
+}
+
+function closeTrade(i){
+  let p=positions[i];
+  balance+=p.amount+p.currentPnl;
+  if(p.currentPnl>=0) totalProfit+=p.currentPnl; else totalLoss+=Math.abs(p.currentPnl);
+  positions.splice(i,1); closedPositions++;
+  updateBalancePHP(balance); renderPositions(); updateAdmin();
+}
+
+// ----------------------------
+// ADMIN UPDATE
+// ----------------------------
+function updateAdmin(){
+  document.getElementById('aDeposits').innerText=totalDeposits.toFixed(2);
+  document.getElementById('aVolume').innerText=totalVolume.toFixed(2);
+  document.getElementById('aProfit').innerText=totalProfit.toFixed(2);
+  document.getElementById('aLoss').innerText=totalLoss.toFixed(2);
+  document.getElementById('aOpen').innerText=positions.length;
+  document.getElementById('aClosed').innerText=closedPositions;
+  let exposure=positions.reduce((sum,p)=>sum+(p.currentPnl||0),0);
+  document.getElementById('aExposure').innerText=exposure.toFixed(2);
+}
+
+// ----------------------------
+// CHART
+// ----------------------------
+function initChart(){
+  chart=new Chart(document.getElementById('chart'),{
+    type:'line',
+    data:{labels:[],datasets:[{label:'BTC/USD',data:[],borderColor:'lime',fill:false}]}
+  });
+}
+
+// ----------------------------
+// BOT SIMULATION
+// ----------------------------
+function showBotPanel(){ document.getElementById('botPanel').classList.toggle('hidden'); }
+function simulateBot(){ alert('Demo Bot started: trades simulated automatically.'); }
+
+</script>
+
+</body>
+</html>
